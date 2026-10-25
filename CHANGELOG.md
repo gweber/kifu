@@ -11,6 +11,9 @@
   an idea its sessions called shipped or answered is still due while a loose end is unsettled, and every fourth
   look goes to the oldest idea never looked at. Findings follow their idea through a rebuild like marks do and
   are never deleted (`kifu find orphans` lists any whose idea is gone).
+- **`kifu archive-check`:** `kifu pull` now records each source's last good pull (`pull_status.json`); the check
+  names sources not archived for 3 days (optional ones: 14) and is silent otherwise -- a failed pull used to be
+  only a journal line while the tool's own cleanup deleted the sessions.
 - **A conversation through the SDK is not automation:** `sdk-cli` sessions with two or more prompts (Remote
   Control, a bot that keeps a session) are analyzed; only one-shot `claude -p` runs stay automated.
 

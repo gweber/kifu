@@ -15,6 +15,18 @@ def cmd_pull(args, con):
         sys.exit(1)
 
 
+def cmd_archive_check(args, con):
+    """Sources not archived for too long; silent and exit 0 when every source is fresh."""
+    gone = sources.stale()
+    for label, days, err in gone:
+        since = f"{days:.0f} days" if days is not None else "never"
+        print(f"kifu: {label} not archived for {since}" + (f" -- last error: {' '.join(err.split())[-160:]}" if err else ""))
+    if gone:
+        print("Sessions there are deleted by the tool's own cleanup (Claude Code: 30 days unless cleanupPeriodDays "
+              "is set) -- bring the machine online or fix the pull: `kifu pull`.")
+        sys.exit(1)
+
+
 def cmd_scan(args, con):
     t0 = time.time()
     if args.root:
@@ -365,6 +377,7 @@ def main(argv=None):
     s = sub.add_parser("demo", help="build a store from synthetic sessions, no model calls")
     s.add_argument("dir")
     sub.add_parser("config", help="print the effective settings")
+    sub.add_parser("archive-check", help="sources whose last good pull is too old (silent when all are fresh)")
     sub.add_parser("redact", help="remove secrets from a database filled before redaction existed")
     sub.add_parser("mcp", help="MCP server over stdio, for Claude Code")
     s = sub.add_parser("reclassify", help="move private conversation out of the ideas (chat tools by default)")
@@ -417,7 +430,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.config:
         os.environ["KIFU_CONFIG"] = args.config
-    if args.cmd in ("demo", "config", "install", "mcp", "drain"):
+    if args.cmd in ("demo", "config", "install", "mcp", "drain", "archive-check"):
         con = None
     else:
         args.db = args.db or config.get().db_path
@@ -427,7 +440,8 @@ def main(argv=None):
      "serve": cmd_serve, "report": cmd_report, "demo": cmd_demo, "config": cmd_config,
      "redact": cmd_redact, "mcp": cmd_mcp, "brief": cmd_brief, "resume": cmd_resume, "drain": cmd_drain,
      "install": cmd_install, "reclassify": cmd_reclassify, "memory-check": cmd_memory_check, "blame": cmd_blame, "rules": cmd_rules, "notes": cmd_notes,
-     "decisions": cmd_decisions, "promises": cmd_decisions, "find": cmd_find, "tend": cmd_tend}[args.cmd](args, con)
+     "decisions": cmd_decisions, "promises": cmd_decisions, "find": cmd_find, "tend": cmd_tend,
+     "archive-check": cmd_archive_check}[args.cmd](args, con)
 
 
 if __name__ == "__main__":

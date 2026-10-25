@@ -973,3 +973,18 @@ def test_a_finding_follows_its_idea_through_a_rebuild(store):
     con.execute("UPDATE threads SET line_id = NULL")
     assert findings.reattach(con, log=lambda m: None) == (0, 1)
     assert findings.orphans(con) and con.execute("SELECT COUNT(*) FROM findings").fetchone()[0] == 1   # kept
+
+
+def test_archive_check_names_a_source_gone_stale(store, monkeypatch):
+    """25.10.2026: a source that stops being pulled loses sessions to the tool's own cleanup -- say so."""
+    from kifu import sources
+    cfg, con = store
+    now = dt.datetime(2026, 10, 25, 12, tzinfo=dt.UTC)
+    sources._write_status({
+        "server": {"last_ok": (now - dt.timedelta(hours=2)).isoformat(), "optional": False},
+        "desktop": {"last_ok": (now - dt.timedelta(days=5)).isoformat(), "optional": False, "last_error": "ssh: timeout"},
+        "laptop": {"last_ok": (now - dt.timedelta(days=10)).isoformat(), "optional": True},
+        "newbox": {"optional": False, "last_error": "no route"},
+    })
+    gone = {label: days for label, days, _ in sources.stale(now=now)}
+    assert set(gone) == {"desktop", "newbox"} and round(gone["desktop"]) == 5 and gone["newbox"] is None

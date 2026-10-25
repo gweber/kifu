@@ -7,6 +7,8 @@ the machines forget. File-based tools (claude, codex, gemini, cline) are always 
 SQLite-based tools (hermes, opencode) keep their own history and do not prune it: on this machine they are read
 in place, read-only; from another machine `kifu pull` fetches a consistent `.backup` copy when it changed.
 """
+import datetime as dt
+import json
 import os
 import shlex
 import subprocess
@@ -95,18 +97,63 @@ def pull(log=print, only_local=False):
     one sleeping laptop does not turn an otherwise complete run into a failed one.
     """
     failed = []
+    status = _read_status()
     for src in config.get().source_list():
         if (only_local and src.ssh) or not archived(src):
             continue                    # remote sources wait for the next full pull; local SQLite is read in place
         label = src.host if src.kind == "claude" else f"{src.host}/{src.kind}"
         result, dest = _pull_sqlite(src) if src.kind in SQLITE_KINDS else _pull_files(src)
+        now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        entry = status.setdefault(label, {})
+        entry.update(last_try=now, optional=bool(src.optional))
         if result.returncode:
             reason = (result.stderr or result.stdout).strip()[-300:]
+            entry["last_error"] = reason
             if src.optional:
                 log(f"{label}: unreachable, skipped (optional): {reason}")
             else:
                 log(f"{label}: pull failed: {reason}")
                 failed.append(label)
         else:
+            entry.update(last_ok=now, last_error=None)
             log(f"{label}: pulled into {dest}")
+    _write_status(status)
     return failed
+
+
+# Each source's last good pull (25.10.2026). A source that stops arriving loses sessions once the tool's own
+# cleanup runs (Claude Code: 30 days unless cleanupPeriodDays says otherwise), and a failed pull is only a line
+# in the journal: `kifu archive-check` reads this file and names the sources gone stale.
+STALE_DAYS, STALE_DAYS_OPTIONAL = 3, 14
+
+
+def _status_path():
+    return os.path.join(config.get().data_dir, "pull_status.json")
+
+
+def _read_status():
+    try:
+        with open(_status_path()) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_status(status):
+    tmp = _status_path() + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(status, fh, indent=1, sort_keys=True)
+    os.replace(tmp, _status_path())
+
+
+def stale(now=None):
+    """Sources whose last good pull is older than their limit: [(label, days since, last error)]."""
+    now = now or dt.datetime.now(dt.UTC)
+    out = []
+    for label, e in sorted(_read_status().items()):
+        limit = STALE_DAYS_OPTIONAL if e.get("optional") else STALE_DAYS
+        last = e.get("last_ok")
+        days = (now - dt.datetime.fromisoformat(last)).total_seconds() / 86400 if last else None
+        if days is None or days > limit:
+            out.append((label, days, e.get("last_error")))
+    return out
