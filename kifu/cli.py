@@ -184,6 +184,49 @@ def cmd_brief(args, con):
     print(brief.build(con, line, data, with_instruction=not args.bare), end="")
 
 
+def cmd_find(args, con):
+    """Findings on an idea: add one (with evidence) or list them."""
+    from . import brief, findings
+    data = brief.collect(con)
+    line = brief.find_line(data, args.idea)
+    if not line:
+        sys.exit("no idea matches; try `kifu ideas`")
+    if args.action == "list":
+        rows = findings.of(con, line["anchor"])
+        print(f"{line['title']}  ({line['anchor']})")
+        for r in rows:
+            print(f"  {r['created'][:10]} {r['by']} ({r['kind']}): {r['text']} [{r['evidence']}]")
+        if not rows:
+            print("  no findings yet")
+        return
+    try:
+        fid = findings.add(con, line["anchor"], args.kind, args.text, args.evidence, args.by)
+    except findings.Refused as exc:
+        sys.exit(f"refused: {exc}")
+    print(f"finding {fid} on: {line['title']}  ({line['anchor']})")
+
+
+def cmd_tend(args, con):
+    """One open idea that is due a look by `--by`, with its brief and what is known about it so far."""
+    from . import brief, findings
+    data = brief.collect(con)
+    due = findings.due(data["lines"], con, args.by, days=args.days)
+    if not due:
+        print(f"nothing due: every open idea had a finding by {args.by} in the last {args.days} days")
+        return
+    line = due[0]
+    print(f"{len(due)} open idea(s) due a look by {args.by}; the one that matters most:\n")
+    print(f"anchor: {line['anchor']}")
+    print(brief.build(con, line, data, with_instruction=False), end="")
+    others = [f"- {l['anchor']}  {l['title']}" for l in due[1:12]]
+    if others:
+        print("\nOther open ideas (for a link):\n" + "\n".join(others))
+    print(f"\nRecord what you found, with its evidence (one finding per fact):\n"
+          f"  kifu find add {line['anchor']} --by {args.by} --kind state  --evidence <file or command> \"<what is true now>\"\n"
+          f"  kifu find add {line['anchor']} --by {args.by} --kind source --evidence <https://...> \"<what it says, why it bears on this idea>\"\n"
+          f"  kifu find add {line['anchor']} --by {args.by} --kind link   --evidence <other anchor> \"<what the two share>\"")
+
+
 def cmd_resume(args, con):
     """A new Claude Code session that starts from the idea's brief, where the idea's latest session ran."""
     import shlex
@@ -330,6 +373,16 @@ def main(argv=None):
             s.add_argument("--bare", action="store_true", help="without the instruction for a new session")
         else:
             s.add_argument("--print", action="store_true", help="print the brief instead of starting claude")
+    s = sub.add_parser("find", help="findings on an idea: what is true now, outside sources, links to other ideas")
+    s.add_argument("action", choices=["add", "list"])
+    s.add_argument("idea", help="anchor or anchor prefix, or words from the title (quoted)")
+    s.add_argument("text", nargs="?", default="")
+    s.add_argument("--kind", choices=["state", "source", "link"], default="state")
+    s.add_argument("--evidence", default="")
+    s.add_argument("--by", default=os.environ.get("USER", "someone"))
+    s = sub.add_parser("tend", help="one open idea due a look, with its brief, for an agent with time on its hands")
+    s.add_argument("--by", default=os.environ.get("USER", "someone"))
+    s.add_argument("--days", type=int, default=14, help="an idea with a finding by --by this recent is not due")
     for name, help_ in (("decisions", "decisions made in sessions, with their reasons"),
                         ("promises", "what the assistant said it would do later, still open")):
         s = sub.add_parser(name, help=help_)
@@ -368,7 +421,7 @@ def main(argv=None):
      "serve": cmd_serve, "report": cmd_report, "demo": cmd_demo, "config": cmd_config,
      "redact": cmd_redact, "mcp": cmd_mcp, "brief": cmd_brief, "resume": cmd_resume, "drain": cmd_drain,
      "install": cmd_install, "reclassify": cmd_reclassify, "memory-check": cmd_memory_check, "blame": cmd_blame, "rules": cmd_rules, "notes": cmd_notes,
-     "decisions": cmd_decisions, "promises": cmd_decisions}[args.cmd](args, con)
+     "decisions": cmd_decisions, "promises": cmd_decisions, "find": cmd_find, "tend": cmd_tend}[args.cmd](args, con)
 
 
 if __name__ == "__main__":

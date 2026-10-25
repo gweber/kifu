@@ -60,6 +60,8 @@ def build(con, line, data, with_instruction=True):
                 for d in line["decisions"][-8:]]
     if settled:
         out += ["", "Looks settled by later commits:"] + [f"- {x}" for x in line["loose"] if x in settled]
+    from . import findings
+    out += findings.brief_lines(con, line["anchor"])
     if line["next"]:
         out += ["", f"Suggested next step: {line['next']}"]
     if check.get("commits_since"):

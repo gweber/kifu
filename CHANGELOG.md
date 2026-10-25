@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Findings** (`kifu find add|list`, `kifu tend`): what someone found out about an idea after its sessions ended,
+  dated and with evidence -- `state` (what is true now, with the file or command), `source` (outside information,
+  with its URL), `link` (another idea it shares something with, by anchor). A finding without checkable evidence is
+  refused. The brief shows an idea's findings, so the next session starts from what is true now, and the digest
+  lists the week's. `kifu tend --by <name>` hands an agent with time on its hands one open idea it has not looked
+  at in 14 days, with the brief and the commands to record what it finds.
+
 ## 0.4.1 — 2026-09-14
 
 - **Hermes plugin:** the agent tools `kifu_decisions` (decisions with their reasons, or promises never kept) and

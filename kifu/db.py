@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS judged(input_hash TEXT PRIMARY KEY, settled TEXT, not
 CREATE TABLE IF NOT EXISTS marks(
   anchor TEXT PRIMARY KEY, state TEXT, note TEXT, updated TEXT, sessions TEXT, vec BLOB, title TEXT);
 
+-- What someone found out about an idea after its sessions ended (findings.py). kind: state | source | link;
+-- evidence: the file or command, the URL, or (link) the other idea's anchor.
+CREATE TABLE IF NOT EXISTS findings(
+  id INTEGER PRIMARY KEY, anchor TEXT, kind TEXT, text TEXT, evidence TEXT, by TEXT, created TEXT);
+CREATE INDEX IF NOT EXISTS findings_anchor ON findings(anchor);
+
 -- The user's corrections to how threads are grouped into ideas. keys: thread keys (session:turn:title hash).
 -- merge: these threads are one idea. detach: this thread is an idea of its own.
 CREATE TABLE IF NOT EXISTS corrections(

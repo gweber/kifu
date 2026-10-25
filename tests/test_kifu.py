@@ -873,3 +873,50 @@ def test_effort_splits_a_turn_among_the_ideas_it_served(store):
     total = sum(v[0] for v in report._turn_costs(con).values())
     counted = sum(l["effort"]["minutes"] for l in data["lines"])
     assert counted <= total + len(data["lines"]), "ideas never count more time than the turns hold (rounding aside)"
+
+
+def test_findings_need_evidence_and_show_in_the_brief(store):
+    """25.10.2026: an agent tending ideas between sessions -- what it finds reaches the next session's brief."""
+    from kifu import brief, findings
+    cfg, con = store
+    data = brief.collect(con)
+    a, b = [l for l in data["lines"] if l["score"] > 0][:2]
+    with pytest.raises(findings.Refused):
+        findings.add(con, a["anchor"], "state", "it is probably done by now, I think", "", "agent")
+    with pytest.raises(findings.Refused):
+        findings.add(con, a["anchor"], "source", "a page that covers the same problem well", "not a url", "agent")
+    with pytest.raises(findings.Refused):
+        findings.add(con, a["anchor"], "link", "both ideas need the same parser underneath", a["anchor"], "agent")
+    with pytest.raises(findings.Refused):
+        findings.add(con, a["anchor"], "state", "the file the idea wrote has been deleted since", "/no/such/file", "agent")
+    findings.add(con, a["anchor"], "source", "the upstream project shipped this as a flag in 2.1", "https://example.org/r", "agent")
+    findings.add(con, a["anchor"], "link", "both ideas need the same parser underneath", b["anchor"], "agent")
+    text = brief.build(con, a, data, with_instruction=False)
+    assert "Found out since" in text and "agent (source): the upstream project shipped" in text
+    assert "[https://example.org/r]" in text
+    other = brief.build(con, b, brief.collect(con), with_instruction=False)
+    assert f"agent (link): both ideas need the same parser underneath [{a['anchor']}]" in other
+
+
+def test_tend_skips_ideas_tended_recently(store):
+    from kifu import brief, findings
+    cfg, con = store
+    lines = brief.collect(con)["lines"]
+    from tests.conftest import NOW
+    later = NOW + dt.timedelta(days=30)
+    due = findings.due(lines, con, "agent", now=later)
+    assert due and all(not l["mark"] and l["score"] > 0 for l in due)
+    findings.add(con, due[0]["anchor"], "state", "checked the repo: the loose end is settled by a later commit", "git log -3", "agent")
+    con.execute("UPDATE findings SET created = ?", ((later - dt.timedelta(days=1)).isoformat(timespec="seconds"),))
+    assert due[0]["anchor"] not in {l["anchor"] for l in findings.due(lines, con, "agent", now=later)}
+    assert due[0]["anchor"] in {l["anchor"] for l in findings.due(lines, con, "claude", now=later)}
+
+
+def test_the_digest_names_this_weeks_findings(client, store):
+    from kifu import brief, findings
+    cfg, con = store
+    line = [l for l in brief.collect(con)["lines"] if l["score"] > 0][0]
+    findings.add(con, line["anchor"], "state", "the loose end about the parser is settled by commit abc123", "git log -1", "agent")
+    text = client.get("/api/digest?quiet_days=0").json()["text"]
+    assert "Found out this week: 1 finding on 1 idea(s):" in text
+    assert f"• {line['title']} — agent (state): the loose end about the parser" in text

@@ -160,14 +160,31 @@ def digest(quiet_days: int = Query(21, ge=0), limit: int = Query(5, le=50)):
     items = [report.compact(l, data) for l in data["lines"] if _open(l)]
     items = [i for i in items if i["quiet_days"] >= quiet_days
              and not (i["activity"] and i["activity"]["likely_done"])][:limit]
+    found = _findings_text(data)
     if not items:
-        return {"items": [], "text": f"No open idea has been quiet for {quiet_days} days or more."}
+        return {"items": [], "text": f"No open idea has been quiet for {quiet_days} days or more." + found}
     lines = [f"{len(items)} idea{'s' if len(items) > 1 else ''} quiet for {quiet_days}+ days:"]
     for i in items:
         lines.append(f"\n• {i['title']} ({i['project']}, {i['status']}, quiet {i['quiet_days']} days)")
         for loose in i["loose_ends"][:2]:
             lines.append(f"  – {loose}")
-    return {"items": items, "text": "\n".join(lines)}
+    return {"items": items, "text": "\n".join(lines) + found}
+
+
+def _findings_text(data, days=7, limit=6):
+    """What was found out about ideas this week (findings.py), for the digest."""
+    since = (dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).isoformat(timespec="seconds")
+    rows = con().execute("SELECT * FROM findings WHERE created >= ? ORDER BY id DESC", (since,)).fetchall()
+    if not rows:
+        return ""
+    titles = {l["anchor"]: l["title"] for l in data["lines"]}
+    out = [f"\n\nFound out this week: {len(rows)} finding{'s' if len(rows) > 1 else ''} "
+           f"on {len({r['anchor'] for r in rows})} idea(s):"]
+    for r in rows[:limit]:
+        out.append(f"• {titles.get(r['anchor'], r['anchor'])} — {r['by']} ({r['kind']}): {r['text'][:200]}")
+    if len(rows) > limit:
+        out.append(f"… and {len(rows) - limit} more (`kifu find list <idea>`)")
+    return "\n".join(out)
 
 
 def _open(line):
