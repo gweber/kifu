@@ -249,3 +249,5 @@ def build_lines(con, backend=None, workers=None, log=print):
         con.executemany("UPDATE threads SET line_id=? WHERE id=?", [(cur.lastrowid, tid) for tid in row["thread_ids"]])
     con.commit()
     marks.reattach(con, log=log)
+    from . import findings
+    findings.reattach(con, log=log)

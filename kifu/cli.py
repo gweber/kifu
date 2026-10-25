@@ -187,8 +187,14 @@ def cmd_brief(args, con):
 def cmd_find(args, con):
     """Findings on an idea: add one (with evidence) or list them."""
     from . import brief, findings
+    if args.action == "orphans":
+        rows = findings.orphans(con)
+        for r in rows:
+            print(f"  {r['created'][:10]} {r['by']} ({r['kind']}) on {r['anchor']}: {r['text']} [{r['evidence']}]")
+        print(f"{len(rows)} finding(s) whose idea is gone after a rebuild; kept, never deleted")
+        return
     data = brief.collect(con)
-    line = brief.find_line(data, args.idea)
+    line = brief.find_line(data, args.idea or "")
     if not line:
         sys.exit("no idea matches; try `kifu ideas`")
     if args.action == "list":
@@ -374,8 +380,8 @@ def main(argv=None):
         else:
             s.add_argument("--print", action="store_true", help="print the brief instead of starting claude")
     s = sub.add_parser("find", help="findings on an idea: what is true now, outside sources, links to other ideas")
-    s.add_argument("action", choices=["add", "list"])
-    s.add_argument("idea", help="anchor or anchor prefix, or words from the title (quoted)")
+    s.add_argument("action", choices=["add", "list", "orphans"])
+    s.add_argument("idea", nargs="?", default="", help="anchor or anchor prefix, or words from the title (quoted)")
     s.add_argument("text", nargs="?", default="")
     s.add_argument("--kind", choices=["state", "source", "link"], default="state")
     s.add_argument("--evidence", default="")

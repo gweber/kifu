@@ -78,9 +78,11 @@ CREATE TABLE IF NOT EXISTS marks(
   anchor TEXT PRIMARY KEY, state TEXT, note TEXT, updated TEXT, sessions TEXT, vec BLOB, title TEXT);
 
 -- What someone found out about an idea after its sessions ended (findings.py). kind: state | source | link;
--- evidence: the file or command, the URL, or (link) the other idea's anchor.
+-- evidence: the file or command, the URL, or (link) the other idea's anchor. sessions + vec: the idea's fingerprint,
+-- so a finding follows its idea through a rebuild like a mark does; a finding is never deleted.
 CREATE TABLE IF NOT EXISTS findings(
-  id INTEGER PRIMARY KEY, anchor TEXT, kind TEXT, text TEXT, evidence TEXT, by TEXT, created TEXT);
+  id INTEGER PRIMARY KEY, anchor TEXT, kind TEXT, text TEXT, evidence TEXT, by TEXT, created TEXT,
+  sessions TEXT, vec BLOB);
 CREATE INDEX IF NOT EXISTS findings_anchor ON findings(anchor);
 
 -- The user's corrections to how threads are grouped into ideas. keys: thread keys (session:turn:title hash).

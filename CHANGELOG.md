@@ -7,7 +7,12 @@
   with its URL), `link` (another idea it shares something with, by anchor). A finding without checkable evidence is
   refused. The brief shows an idea's findings, so the next session starts from what is true now, and the digest
   lists the week's. `kifu tend --by <name>` hands an agent with time on its hands one open idea it has not looked
-  at in 14 days, with the brief and the commands to record what it finds.
+  at in 14 days, with the brief and the commands to record what it finds. Ideas are not lost by age or status:
+  an idea its sessions called shipped or answered is still due while a loose end is unsettled, and every fourth
+  look goes to the oldest idea never looked at. Findings follow their idea through a rebuild like marks do and
+  are never deleted (`kifu find orphans` lists any whose idea is gone).
+- **A conversation through the SDK is not automation:** `sdk-cli` sessions with two or more prompts (Remote
+  Control, a bot that keeps a session) are analyzed; only one-shot `claude -p` runs stay automated.
 
 ## 0.4.1 — 2026-09-14
 

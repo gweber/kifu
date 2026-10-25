@@ -920,3 +920,56 @@ def test_the_digest_names_this_weeks_findings(client, store):
     text = client.get("/api/digest?quiet_days=0").json()["text"]
     assert "Found out this week: 1 finding on 1 idea(s):" in text
     assert f"• {line['title']} — agent (state): the loose end about the parser" in text
+
+
+def test_a_conversation_through_the_sdk_is_not_automation(store):
+    """Remote Control sessions run as entrypoint sdk-cli; with the user's own prompts they are conversations and
+    must be analyzed. `claude -p` (one prompt) stays automated."""
+    cfg, con = store
+
+    def session(sid, n_prompts):
+        sp = extract.SessionParse(sid, f"/archive/{sid}.jsonl")
+        sp.entrypoint = "sdk-cli"
+        sp.cwds["/home/ada/remote"] += 1
+        sp.started = sp.ended = "2026-02-01T10:00:00Z"
+        sp.turns = [{"idx": i, "ts": sp.started, "ended": sp.ended, "uuid": f"{sid}-{i}", "prompt": f"question {i}",
+                     "texts": ["answer"], "n_tools": 0, "files": [], "queued": 0} for i in range(n_prompts)]
+        extract.store(con, sp, n_subagents=0, size=1, mtime=1)
+        return one(con, "SELECT automated FROM sessions WHERE id=?", sid)
+
+    assert session("rc-conversation", 5) == 0
+    assert session("claude-p-oneshot", 1) == 1
+
+
+def test_tend_reaches_old_and_finished_ideas_too(store):
+    """Ideas never get lost by age or status: a shipped idea with an unsettled loose end is due, and every 4th
+    look goes to the oldest idea never looked at."""
+    from kifu import brief, findings
+    from tests.conftest import NOW
+    cfg, con = store
+    lines = brief.collect(con)["lines"]
+    later = NOW + dt.timedelta(days=60)
+    leftover = [l for l in lines if l["score"] <= 0 and not l["mark"] and findings._open_loose(l)]
+    due = findings.due(lines, con, "agent", now=later)
+    for l in leftover:
+        assert l["anchor"] in {d["anchor"] for d in due}
+    oldest = min((l for l in due), key=lambda l: l["last"])
+    for d in [d for d in findings.due(lines, con, "agent", now=later) if d["anchor"] != oldest["anchor"]][:3]:
+        findings.add(con, d["anchor"], "state", "looked at this idea and its files; nothing changed since", "git log -1", "agent")
+    con.execute("UPDATE findings SET created = ?", ((later - dt.timedelta(days=1)).isoformat(timespec="seconds"),))
+    assert findings.due(lines, con, "agent", now=later)[0]["anchor"] == oldest["anchor"]
+
+
+def test_a_finding_follows_its_idea_through_a_rebuild(store):
+    from kifu import brief, findings
+    cfg, con = store
+    line = [l for l in brief.collect(con)["lines"] if l["score"] > 0][0]
+    findings.add(con, line["anchor"], "state", "the loose end is settled by a commit made elsewhere", "git log -1", "agent")
+    con.execute("UPDATE lines SET anchor = anchor || ':rebuilt' WHERE anchor = ?", (line["anchor"],))
+    moved, orphaned = findings.reattach(con, log=lambda m: None)
+    assert (moved, orphaned) == (1, 0)
+    assert findings.of(con, line["anchor"] + ":rebuilt")[0]["text"].startswith("the loose end is settled")
+    con.execute("DELETE FROM lines WHERE anchor = ?", (line["anchor"] + ":rebuilt",))
+    con.execute("UPDATE threads SET line_id = NULL")
+    assert findings.reattach(con, log=lambda m: None) == (0, 1)
+    assert findings.orphans(con) and con.execute("SELECT COUNT(*) FROM findings").fetchone()[0] == 1   # kept

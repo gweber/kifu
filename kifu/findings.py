@@ -14,6 +14,7 @@ A finding without evidence is refused: an agent left alone with ideas writes man
 only worth the next session's time if it can be checked.
 """
 import datetime as dt
+import json
 import os
 import re
 
@@ -61,8 +62,12 @@ def add(con, anchor, kind, text, evidence, by):
         raise Refused(f"say what you found in a sentence (at least {MIN_TEXT} characters)")
     evidence = _check_evidence(con, kind, evidence, anchor)
     now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
-    cur = con.execute("INSERT INTO findings(anchor, kind, text, evidence, by, created) VALUES (?,?,?,?,?,?)",
-                      (anchor, kind, text, evidence, (by or "").strip() or "someone", now))
+    from .marks import _line_fingerprint
+    sessions, vec = _line_fingerprint(con, anchor)
+    cur = con.execute("INSERT INTO findings(anchor, kind, text, evidence, by, created, sessions, vec) "
+                      "VALUES (?,?,?,?,?,?,?,?)",
+                      (anchor, kind, text, evidence, (by or "").strip() or "someone", now, json.dumps(sessions or []),
+                       vec.tobytes() if vec is not None else None))
     con.commit()
     return cur.lastrowid
 
@@ -74,14 +79,28 @@ def of(con, anchor):
     return [dict(r) for r in rows]
 
 
+FORGOTTEN_EVERY = 4   # every 4th look goes to the oldest idea nobody has looked at, whatever its score
+
+
+def _open_loose(line):
+    settled = set((line.get("check") or {}).get("settled") or [])
+    return [x for x in line.get("loose") or [] if x not in settled]
+
+
 def due(lines, con, by, days=14, quiet_days=7, now=None):
-    """Open ideas worth a look by `by`: not marked, quiet for a while, no finding of theirs in `days`."""
+    """Ideas worth a look by `by`, best first. Every idea with something left open counts -- also one its
+    sessions called shipped or answered, if a loose end is still unsettled: ideas are not lost by age or by a
+    status. Marked ideas are the user's verdict
+    and stay out. Most looks go by score; every FORGOTTEN_EVERY-th goes to the oldest idea never looked at."""
     now = now or dt.datetime.now(dt.UTC)
-    recent = {r["anchor"] for r in con.execute("SELECT anchor FROM findings WHERE by = ? AND created >= ?",
-                                               (by, (now - dt.timedelta(days=days)).isoformat(timespec="seconds")))}
-    out = []
+    looked = {r["anchor"]: r["last"] for r in con.execute(
+        "SELECT anchor, MAX(created) last FROM findings WHERE by = ? GROUP BY anchor", (by,))}
+    recent_cut = (now - dt.timedelta(days=days)).isoformat(timespec="seconds")
+    pool = []
     for line in lines:
-        if line.get("mark") or line.get("score", 0) <= 0 or line["anchor"] in recent:
+        if line.get("mark") or looked.get(line["anchor"], "") >= recent_cut:
+            continue
+        if line.get("score", 0) <= 0 and not _open_loose(line):
             continue
         try:
             last = dt.datetime.fromisoformat(line["last"].replace("Z", "+00:00"))
@@ -90,9 +109,13 @@ def due(lines, con, by, days=14, quiet_days=7, now=None):
         if last.tzinfo is None:
             last = last.replace(tzinfo=dt.UTC)
         if now - last >= dt.timedelta(days=quiet_days):
-            out.append(line)
-    out.sort(key=lambda l: l["score"], reverse=True)
-    return out
+            pool.append(line)
+    by_score = sorted(pool, key=lambda l: (l.get("score", 0), len(_open_loose(l))), reverse=True)
+    if len(looked) % FORGOTTEN_EVERY == FORGOTTEN_EVERY - 1:
+        never = sorted((l for l in pool if l["anchor"] not in looked), key=lambda l: l["last"])
+        if never:
+            return [never[0]] + [l for l in by_score if l is not never[0]]
+    return by_score
 
 
 def brief_lines(con, anchor):
@@ -106,3 +129,33 @@ def brief_lines(con, anchor):
         where = r["anchor"] if r["kind"] == "link" and r["anchor"] != anchor else r["evidence"]
         out.append(f"- {r['created'][:10]} {r['by']} ({r['kind']}): {r['text']} [{where}]")
     return out
+
+
+def reattach(con, log=print):
+    """After a rebuild: move findings whose idea's anchor is gone to the idea it became. Nothing is deleted --
+    a finding without a match stays, listed by `orphans`."""
+    import numpy as np
+    from .marks import best_match
+    anchors = {r["anchor"] for r in con.execute("SELECT anchor FROM lines")}
+    moved = orphaned = 0
+    for r in con.execute("SELECT DISTINCT anchor, sessions, vec FROM findings").fetchall():
+        if r["anchor"] in anchors:
+            continue
+        best = best_match(con, json.loads(r["sessions"] or "[]"), np.frombuffer(r["vec"], dtype=np.float32)) \
+            if r["vec"] else None
+        if best:
+            con.execute("UPDATE findings SET anchor=? WHERE anchor=?", (best, r["anchor"]))
+            con.execute("UPDATE findings SET evidence=? WHERE kind='link' AND evidence=?", (best, r["anchor"]))
+            moved += 1
+        else:
+            orphaned += 1
+    con.commit()
+    if moved or orphaned:
+        log(f"findings: {moved} idea(s) followed through the rebuild, {orphaned} without a match (kifu find orphans)")
+    return moved, orphaned
+
+
+def orphans(con):
+    anchors = {r["anchor"] for r in con.execute("SELECT anchor FROM lines")}
+    return [dict(r) for r in con.execute("SELECT id, anchor, kind, text, evidence, by, created FROM findings ORDER BY id")
+            if r["anchor"] not in anchors]

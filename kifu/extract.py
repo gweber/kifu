@@ -474,7 +474,11 @@ def scan_agent(con, kind, root, force=False, log=print, host=None):
 
 def store(con, sp, n_subagents, size, mtime, host=None):
     cwd = moved(sp.cwds.most_common(1)[0][0] if sp.cwds else None)
-    automated = int(len(sp.turns) == 0 or bool(sp.automated) or sp.entrypoint == "sdk-cli"
+    # sdk-cli is how `claude -p` and SDK scripts run: one prompt, one answer. A conversation held through the SDK
+    # (Remote Control, a bot that keeps a session) is not automation: filed as such,
+    # its sessions would never be analyzed and every idea in them would be missing.
+    one_shot_sdk = sp.entrypoint == "sdk-cli" and len(sp.turns) < 2
+    automated = int(len(sp.turns) == 0 or bool(sp.automated) or one_shot_sdk
                     or any(marker in sp.path for marker in config.get().automated_markers))
     con.execute("DELETE FROM turns WHERE session_id=?", (sp.id,))
     con.execute("DELETE FROM evidence WHERE session_id=?", (sp.id,))

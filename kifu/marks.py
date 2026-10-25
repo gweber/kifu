@@ -51,6 +51,20 @@ def set_title(con, anchor, title):
     _upsert(con, anchor, title=(title or "").strip() or None)
 
 
+def best_match(con, sessions, vec, exclude=()):
+    """The rebuilt idea that shares a session with the old one and means the same thing, or None."""
+    best, best_sim = None, REATTACH_SIMILARITY
+    for sid in sessions:
+        for line in con.execute("SELECT DISTINCT l.anchor FROM lines l JOIN threads t ON t.line_id=l.id "
+                                "WHERE t.session_id=?", (sid,)):
+            if line["anchor"] in exclude:
+                continue
+            _, other = _line_fingerprint(con, line["anchor"])
+            if other is not None and float(other @ vec) >= best_sim:
+                best, best_sim = line["anchor"], float(other @ vec)
+    return best
+
+
 def reattach(con, log=print):
     """Move marks whose anchor disappeared in a rebuild; refresh the fingerprint of those still attached."""
     anchors = {r["anchor"] for r in con.execute("SELECT anchor FROM lines")}
@@ -65,16 +79,7 @@ def reattach(con, log=print):
         if not m["vec"]:
             orphaned += 1
             continue
-        mark_vec = np.frombuffer(m["vec"], dtype=np.float32)
-        best, best_sim = None, REATTACH_SIMILARITY
-        for sid in json.loads(m["sessions"] or "[]"):
-            for line in con.execute("SELECT DISTINCT l.anchor FROM lines l JOIN threads t ON t.line_id=l.id "
-                                    "WHERE t.session_id=?", (sid,)):
-                if line["anchor"] in marked:
-                    continue
-                _, vec = _line_fingerprint(con, line["anchor"])
-                if vec is not None and float(vec @ mark_vec) >= best_sim:
-                    best, best_sim = line["anchor"], float(vec @ mark_vec)
+        best = best_match(con, json.loads(m["sessions"] or "[]"), np.frombuffer(m["vec"], dtype=np.float32), marked)
         if best:
             con.execute("UPDATE marks SET anchor=? WHERE anchor=?", (best, m["anchor"]))
             marked.add(best)
