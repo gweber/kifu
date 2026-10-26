@@ -239,10 +239,13 @@ def cmd_tend(args, con):
     others = [f"- {l['anchor']}  {l['title']}" for l in due[1:12]]
     if others:
         print("\nOther open ideas (for a link):\n" + "\n".join(others))
-    print(f"\nRecord what you found, with its evidence (one finding per fact):\n"
-          f"  kifu find add {line['anchor']} --by {args.by} --kind state  --evidence <file or command> \"<what is true now>\"\n"
-          f"  kifu find add {line['anchor']} --by {args.by} --kind source --evidence <https://...> \"<what it says, why it bears on this idea>\"\n"
-          f"  kifu find add {line['anchor']} --by {args.by} --kind link   --evidence <other anchor> \"<what the two share>\"")
+    a = line["anchor"]
+    print(f"\nRecord what you found -- one finding per fact. The quoted text is WHAT YOU FOUND; --evidence is WHAT "
+          f"SHOWS IT (a path, a command you ran, a URL), never the finding itself:\n"
+          f"  kifu find add {a} \"<what is true now>\" --kind state --evidence <file or command> --by {args.by}\n"
+          f"  kifu find add {a} \"<what it says, why it bears on this idea>\" --kind source --evidence <https://...> --by {args.by}\n"
+          f"  kifu find add {a} \"<what the two ideas share>\" --kind link --evidence <other anchor> --by {args.by}\n"
+          f"A command shows only what its output showed: if it failed, the finding is that it failed (and why).")
 
 
 def cmd_resume(args, con):
@@ -392,7 +395,7 @@ def main(argv=None):
             s.add_argument("--bare", action="store_true", help="without the instruction for a new session")
         else:
             s.add_argument("--print", action="store_true", help="print the brief instead of starting claude")
-    s = sub.add_parser("find", help="findings on an idea: what is true now, outside sources, links to other ideas")
+    s = find_parser = sub.add_parser("find", help="findings on an idea: what is true now, outside sources, links to other ideas")
     s.add_argument("action", choices=["add", "list", "orphans"])
     s.add_argument("idea", nargs="?", default="", help="anchor or anchor prefix, or words from the title (quoted)")
     s.add_argument("text", nargs="?", default="")
@@ -427,7 +430,17 @@ def main(argv=None):
     s.add_argument("--uninstall", action="store_true")
     s.add_argument("--dry-run", action="store_true")
 
-    args = p.parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if "find" in argv:
+        # The text may come after the options (`find add <idea> --kind state --evidence X "<text>"`), which plain
+        # argparse refuses, although `kifu tend`'s own template put the text there.
+        i = argv.index("find")
+        top = argparse.ArgumentParser(add_help=False)
+        top.add_argument("--config"); top.add_argument("--db")
+        args = find_parser.parse_intermixed_args(argv[i + 1:], namespace=top.parse_known_args(argv[:i])[0])
+        args.cmd = "find"
+    else:
+        args = p.parse_args(argv)
     if args.config:
         os.environ["KIFU_CONFIG"] = args.config
     if args.cmd in ("demo", "config", "install", "mcp", "drain", "archive-check"):

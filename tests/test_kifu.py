@@ -988,3 +988,17 @@ def test_archive_check_names_a_source_gone_stale(store, monkeypatch):
     })
     gone = {label: days for label, days, _ in sources.stale(now=now)}
     assert set(gone) == {"desktop", "newbox"} and round(gone["desktop"]) == 5 and gone["newbox"] is None
+
+
+def test_find_takes_the_text_before_or_after_the_options(store, capsys):
+    """`kifu tend` printed `find add <idea> --by .. --kind .. --evidence .. "<text>"` and argparse refused
+    that order."""
+    from kifu import brief, cli
+    cfg, con = store
+    anchor = [l for l in brief.collect(con)["lines"] if l["score"] > 0][0]["anchor"]
+    cli.main(["find", "add", anchor, "--by", "agent", "--kind", "state", "--evidence", "git log -1",
+              "the loose end was settled by a later commit, text after the options"])
+    cli.main(["find", "add", anchor, "the same, text before the options this time round", "--by", "agent",
+              "--evidence", "git log -1"])
+    out = capsys.readouterr().out
+    assert out.count("finding ") == 2
