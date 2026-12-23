@@ -131,6 +131,24 @@ kifu install claude    # optional: hooks and MCP server in Claude Code
 **Several machines:** add a `[[sources]]` entry with `ssh = "host"` per machine; `kifu pull` copies
 their sessions over rsync.
 
+**A machine kifu cannot reach,** like a laptop on another network, delivers its sessions itself:
+
+```bash
+# on the laptop: a key for this alone, without a passphrase, and its public half
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/kifu && cat ~/.ssh/kifu.pub
+# on the collector: prints one line for ~/.ssh/authorized_keys
+kifu receive laptop --allow "ssh-ed25519 AAAA… you@laptop"
+# on the laptop: try it
+kifu push you@collector
+```
+
+Tell ssh to use the key (`Host collector` with `IdentityFile ~/.ssh/kifu` and `IdentitiesOnly yes` in `~/.ssh/config`).
+With `push_to = "you@collector"` in the laptop's config and `kifu install claude`, it delivers at the start and end of
+every session; what it kept back while offline goes along with the next one. The key can hand in files for that one
+machine and nothing else: no shell, no reading, no deleting. The collector needs no `[[sources]]` entry for it.
+Without kifu on the laptop, the same key works with plain rsync:
+`rsync -rtz --include='*/' --include='*.jsonl' --exclude='*' ~/.claude/projects/ you@collector:claude/`.
+
 **Other coding agents:** kifu also reads the histories of Codex CLI, Gemini CLI, Cline, Hermes Agent and
 OpenCode — add a source with `kind = "codex"` (or `gemini`, `cline`, `hermes`, `opencode`); the path defaults to
 where the tool keeps its history. An idea started in Codex and continued in Claude Code becomes one line, and

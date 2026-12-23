@@ -84,6 +84,7 @@ class Source:
     ssh: str | None = None
     kind: str = "claude"        # claude, codex, gemini, cline, hermes, opencode
     optional: bool = False      # a machine that is often off (a laptop): unreachable is not a failed run
+    pushed: bool = False        # delivered by the machine itself (push.py), never set in the config file
 
 
 @dataclass
@@ -102,6 +103,7 @@ class Config:
     moved_paths: dict = field(default_factory=dict)
     other_hosts: list[str] = field(default_factory=list)
     sources: list[Source] = field(default_factory=list)
+    push_to: str = ""                    # user@machine that collects this machine's sessions (push.py)
     embed_url: str = "http://localhost:11434/v1/embeddings"
     embed_model: str = "bge-m3"
     embed_api_key: str = ""              # literal key for the embeddings endpoint (e.g. a LiteLLM virtual key)
@@ -171,6 +173,7 @@ def load(path: str | os.PathLike | None = None) -> Config:
                         path=s.get("path") or DEFAULT_PATHS.get(s.get("kind", "claude"), "~/.claude/projects"),
                         optional=bool(s.get("optional", False)))
                  for s in raw.get("sources", [])],
+        push_to=raw.get("push_to", ""),
         embed_url=emb.get("url", Config.embed_url),
         embed_model=emb.get("model", Config.embed_model),
         embed_api_key=emb.get("api_key", Config.embed_api_key),

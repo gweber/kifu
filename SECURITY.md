@@ -53,6 +53,11 @@ database as sensitive anyway.
 ## Commands kifu runs
 
 - `kifu pull` runs `rsync` against each source, over `ssh` for remote ones.
+- `kifu push` runs `rsync` over `ssh` to the machine in `push_to`. `kifu receive <host>`, the forced command of the
+  delivering key, runs only an `rsync --server` that writes, only with the options `push` needs (no links, no deleting,
+  no log or temp paths), and only into `<archive>/<host>/<tool>`; the host name comes from `authorized_keys`, never
+  from the delivering machine. Whoever holds the key can add to or overwrite that one host's archived sessions, and
+  what they contain is analyzed like any session. The archive folder is readable by its owner only.
 - `kifu verify` runs `git rev-parse`, `git log` and an existence test for files, in the working directory of
   each session, on the machine the session came from (over `ssh` for remote sources). Directories and file
   paths come from session files, so they are passed as separate arguments and shell-quoted for `ssh`, never

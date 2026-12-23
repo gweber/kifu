@@ -31,10 +31,11 @@ def _quiet_for():
 def _consume(n):
     """Drop the first n entries; keep whatever arrived while the run was going."""
     path = hooks.queue_path()
-    with open(path) as fh:
-        rest = [line for line in fh if line.strip()][n:]
-    with open(path, "w") as fh:
-        fh.writelines(rest)
+    with hooks.queue_lock():
+        with open(path) as fh:
+            rest = [line for line in fh if line.strip()][n:]
+        with open(path, "w") as fh:
+            fh.writelines(rest)
 
 
 def drain(debounce=DEBOUNCE, log=print):

@@ -428,12 +428,12 @@ def scan_archive(con, force=False, log=print):
     """Scan every source. A session that is gone upstream stays in the archive and in the database."""
     from . import sources
     archive = os.path.join(config.get().archive_dir, "")
-    live = [sources.source_root(src) for src in config.get().source_list() if not sources.archived(src)]
+    live = [sources.source_root(src) for src in sources.readable() if not sources.archived(src)]
     con.execute("DELETE FROM files WHERE kind='session' AND NOT (path >= ? AND path < ?)"
                 + "".join(" AND NOT (path >= ? AND path < ?)" for _ in live),
                 (archive, archive + "\uffff", *[x for root in live for x in (root, root + "\uffff")]))
     n = 0
-    for src in config.get().source_list():
+    for src in sources.readable():
         root = sources.source_root(src)
         if not os.path.exists(root):
             continue

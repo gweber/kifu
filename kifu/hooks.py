@@ -8,7 +8,9 @@ prompt-submit  asks the service whether the prompt resembles an earlier idea, an
                (see dejavu.py). Without a running service it does nothing: embedding here would be too slow.
 session-end    queues the finished session, so kifu analyzes it minutes later instead of on the next manual run.
 """
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import subprocess
@@ -150,25 +152,46 @@ def queue_path():
     return os.path.join(config.get().data_dir, "queue.jsonl")
 
 
+@contextlib.contextmanager
+def queue_lock():
+    """Held while the queue is appended to or shortened, so no entry is lost in between."""
+    os.makedirs(config.get().data_dir, exist_ok=True)
+    with open(queue_path() + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def session_end(payload):
-    """Queue the session; wake the service, or start a detached drain when there is no service."""
+    """Queue the session for analysis, unless another machine collects this one's sessions."""
+    if config.get().push_to:
+        return None
+    enqueue({"session_id": payload.get("session_id"), "transcript": payload.get("transcript_path"),
+             "reason": payload.get("reason"), "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")})
+    return None
+
+
+def enqueue(entry):
+    """Queue new work; wake the service, or start a detached drain when there is no service."""
     cfg = config.get()
-    os.makedirs(cfg.data_dir, exist_ok=True)
-    entry = {"session_id": payload.get("session_id"), "transcript": payload.get("transcript_path"),
-             "reason": payload.get("reason"), "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}
-    with open(queue_path(), "a") as fh:
+    with queue_lock(), open(queue_path(), "a") as fh:
         fh.write(json.dumps(entry) + "\n")
     url = f"http://127.0.0.1:{cfg.server_port}/api/queue"
     try:
         req = urllib.request.Request(url, data=b"{}", method="POST", headers={"content-type": "application/json"})
         with urllib.request.urlopen(req, timeout=0.5):
-            return None                 # the service drains the queue
+            return                      # the service drains the queue
     except OSError:
         pass
-    log = open(os.path.join(cfg.data_dir, "drain.log"), "a")
-    subprocess.Popen([sys.executable, "-m", "kifu", "drain"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                     start_new_session=True, env={**os.environ, **({"KIFU_CONFIG": cfg.path} if cfg.path else {})})
-    return None
+    _detached("drain", "a")
+
+
+def _detached(command, mode):
+    """Run a kifu command that outlives this hook, with its output in <command>.log."""
+    cfg = config.get()
+    os.makedirs(cfg.data_dir, exist_ok=True)
+    with open(os.path.join(cfg.data_dir, f"{command}.log"), mode) as log:
+        subprocess.Popen([sys.executable, "-m", "kifu", command], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                         start_new_session=True, env={**os.environ, **({"KIFU_CONFIG": cfg.path} if cfg.path else {})})
 
 
 def main(argv):
@@ -180,6 +203,8 @@ def main(argv):
         print(f"kifu hook: unknown event {event!r} (session-start, prompt-submit, session-end)", file=sys.stderr)
         return 0
     try:
+        if event != "prompt-submit" and config.get().push_to:
+            _detached("push", "w")      # at the start too: it delivers what an offline machine kept back
         out = handler(payload)
     except Exception as exc:  # a hook must never break a session
         print(f"kifu hook {event}: {type(exc).__name__}: {exc}", file=sys.stderr)

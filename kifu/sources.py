@@ -8,6 +8,7 @@ SQLite-based tools (hermes, opencode) keep their own history and do not prune it
 in place, read-only; from another machine `kifu pull` fetches a consistent `.backup` copy when it changed.
 """
 import datetime as dt
+import fcntl
 import json
 import os
 import shlex
@@ -26,15 +27,24 @@ def archive_root(host, kind="claude"):
 
 def archived(src):
     """Whether scans read this source from the archive (or in place)."""
-    return not (src.kind in SQLITE_KINDS and not src.ssh)
+    return src.pushed or not (src.kind in SQLITE_KINDS and not src.ssh)
 
 
 def source_root(src):
     if src.kind in SQLITE_KINDS:
-        if not src.ssh:
+        if not archived(src):
             return os.path.expanduser(src.path)
         return os.path.join(archive_root(src.host, src.kind), os.path.basename(src.path))
     return archive_root(src.host, src.kind)
+
+
+def readable():
+    """Every source with something to scan: the configured ones, and what other machines delivered themselves."""
+    listed = config.get().source_list()
+    known = {(s.host, s.kind) for s in listed}
+    return listed + [config.Source(host=e["host"], kind=e["kind"], path=config.DEFAULT_PATHS[e["kind"]], pushed=True)
+                     for _, e in sorted(_read_status().items())
+                     if e.get("pushed") and (e["host"], e["kind"]) not in known]
 
 
 SSH_OPTIONS = "ssh -o BatchMode=yes -o ConnectTimeout=10"
@@ -97,15 +107,13 @@ def pull(log=print, only_local=False):
     one sleeping laptop does not turn an otherwise complete run into a failed one.
     """
     failed = []
-    status = _read_status()
     for src in config.get().source_list():
         if (only_local and src.ssh) or not archived(src):
             continue                    # remote sources wait for the next full pull; local SQLite is read in place
-        label = src.host if src.kind == "claude" else f"{src.host}/{src.kind}"
+        label = _label(src.host, src.kind)
         result, dest = _pull_sqlite(src) if src.kind in SQLITE_KINDS else _pull_files(src)
         now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
-        entry = status.setdefault(label, {})
-        entry.update(last_try=now, optional=bool(src.optional))
+        entry = {"last_try": now, "optional": bool(src.optional)}
         if result.returncode:
             reason = (result.stderr or result.stdout).strip()[-300:]
             entry["last_error"] = reason
@@ -117,7 +125,7 @@ def pull(log=print, only_local=False):
         else:
             entry.update(last_ok=now, last_error=None)
             log(f"{label}: pulled into {dest}")
-    _write_status(status)
+        record(src.host, src.kind, **entry)
     return failed
 
 
@@ -129,6 +137,20 @@ STALE_DAYS, STALE_DAYS_OPTIONAL = 3, 14
 
 def _status_path():
     return os.path.join(config.get().data_dir, "pull_status.json")
+
+
+def _label(host, kind):
+    return host if kind == "claude" else f"{host}/{kind}"
+
+
+def record(host, kind, **fields):
+    """Update one source's status. Locked: a machine may deliver while a pull is running."""
+    os.makedirs(config.get().data_dir, exist_ok=True)
+    with open(_status_path() + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        status = _read_status()
+        status.setdefault(_label(host, kind), {}).update(fields, host=host, kind=kind)
+        _write_status(status)
 
 
 def _read_status():

@@ -11,6 +11,8 @@ project_roots = ["~/code"]                # ~/code/tidepool is shown as tidepool
 # tool_weights = { hermes = 0.5 }          # chat assistants' ideas rank lower (the default)
 # moved_paths = { "~/src/tidepool" = "~/code/tidepool" }   # a project moved since its sessions ran
 
+# push_to = "you@collector"               # deliver this machine's sessions there instead of analyzing them here
+
 # Where Claude Code keeps sessions. Without [[sources]], only this machine's ~/.claude/projects.
 [[sources]]
 host = "laptop"

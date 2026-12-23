@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`kifu push`: a machine delivers its sessions itself.** `kifu pull` never gets what a laptop on another network
+  holds. With `push_to = "you@collector"` in its config, a machine sends its new sessions whenever one starts or ends,
+  and what it kept back while offline goes along with the next. Same rsync, ssh and archive as `pull`: no port, no
+  upload API, no password. On the collector, one line in `authorized_keys` (`kifu receive <host> --allow "<key>"`
+  prints it) lets that key deliver into that host's archive and do nothing else.
+- The queue of ended sessions is locked while it is shortened: a session ending at that moment was lost.
 - **Older ideas come back by themselves:** a starting session showed a project's three highest-scored ideas, so the
   rest never appeared, and an idea called shipped or answered was gone even with loose ends open. It now adds one of
   the others (`↩ from 2026-08-03: …`), a different one each time until all had their turn. `kifu ideas --forgotten`

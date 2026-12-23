@@ -7,6 +7,9 @@ def main(argv=None):
     if argv[:1] == ["hook"]:
         from .hooks import main as hook_main
         sys.exit(hook_main(argv[1:]))
+    if argv[:1] in (["push"], ["receive"]):
+        from .push import main as push_main
+        sys.exit(push_main(argv))
     from .cli import main as cli_main
     return cli_main(argv)
 

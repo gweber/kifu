@@ -345,6 +345,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("pull", help="copy every source's session files into the archive (never deletes)")
+    sub.add_parser("push", help="deliver this machine's sessions to the one that collects them (see push.py)")
+    sub.add_parser("receive", help="the other end of a push; run by ssh")
     s = sub.add_parser("scan", help="read the archive, or one folder, into the database")
     s.add_argument("root", nargs="?", help="scan this folder instead of the archive")
     s.add_argument("--host", help="host label for a folder scan")
