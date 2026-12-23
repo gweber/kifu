@@ -135,6 +135,7 @@ def reattach(con, log=print):
     """After a rebuild: move findings whose idea's anchor is gone to the idea it became. Nothing is deleted --
     a finding without a match stays, listed by `orphans`."""
     import numpy as np
+
     from .marks import best_match
     anchors = {r["anchor"] for r in con.execute("SELECT anchor FROM lines")}
     moved = orphaned = 0

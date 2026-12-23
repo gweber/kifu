@@ -439,7 +439,8 @@ def main(argv=None):
         # argparse refuses, although `kifu tend`'s own template put the text there.
         i = argv.index("find")
         top = argparse.ArgumentParser(add_help=False)
-        top.add_argument("--config"); top.add_argument("--db")
+        top.add_argument("--config")
+        top.add_argument("--db")
         args = find_parser.parse_intermixed_args(argv[i + 1:], namespace=top.parse_known_args(argv[:i])[0])
         args.cmd = "find"
     else:
