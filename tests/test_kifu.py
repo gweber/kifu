@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import os
+import re
 import sqlite3
 import subprocess
 
@@ -126,6 +127,38 @@ def test_prompts_name_the_configured_user(store):
     cfg, _ = store
     assert "between Ada and an AI coding assistant" in analyze.system_prompt()
     assert "Ada" in analyze.system_prompt(link.LINE_SYSTEM)
+
+
+def test_ideas_in_later_chunks_keep_their_place_in_the_session(store, monkeypatch):
+    """[M1..Mn] number the moves of the whole session, so an answer about a later chunk needs no offset."""
+    cfg, con = store
+    con.execute("""INSERT INTO sessions(id, project, title, started, ended, digest_hash, automated, bytes)
+                   VALUES ('long', 'tidepool', 'Long', '2026-02-01T10:00:00Z', '2026-02-01T10:50:00Z', 'd', 0, 1)""")
+    for i in range(6):
+        ts = f"2026-02-01T10:{i}0:00Z"
+        con.execute("""INSERT INTO moves(session_id, first_idx, last_idx, ts_first, ts_last, prompts, reply_tail,
+                       n_writes, n_commits, text_hash) VALUES ('long', ?, ?, ?, ?, ?, 'ok', 0, 0, ?)""",
+                    (i, i, ts, ts, "x" * 80, f"long{i}"))
+    con.commit()
+    seen = []
+
+    def answer(system, user, schema=None):
+        shown = [int(n) for n in re.findall(r"^\[M(\d+) ", user, re.M)]
+        seen.append(shown)
+
+        def thread(title, move):
+            return {"title": title, "summary": "", "kind": "feature", "status": "started", "first_move": move,
+                    "last_move": move, "quote": "", "next_step": "", "keywords": [], "loose_ends": []}
+        return {"threads": [thread(f"Idea {shown[0]}", shown[0]), thread("Runs throughout", shown[-1])]}
+
+    monkeypatch.setattr(analyze, "CHUNK_CHARS", 400)
+    monkeypatch.setattr(analyze, "fixture", answer)
+    analyze.analyze_session(lambda: db.connect(cfg.db_path), "long", "fixture")
+    assert seen == [[1, 2], [3, 4], [5, 6]]
+    found = {r["title"]: (r["first_turn"], r["last_turn"], r["first_ts"][11:16]) for r in con.execute(
+        "SELECT * FROM threads WHERE session_id='long'")}
+    assert found == {"Idea 1": (0, 0, "10:00"), "Idea 3": (2, 2, "10:20"), "Idea 5": (4, 4, "10:40"),
+                     "Runs throughout": (1, 5, "10:10")}
 
 
 # ---- link --------------------------------------------------------------------------------------------------

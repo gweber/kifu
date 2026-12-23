@@ -16,6 +16,9 @@
   only a journal line while the tool's own cleanup deleted the sessions.
 - **A conversation through the SDK is not automation:** `sdk-cli` sessions with two or more prompts (Remote
   Control, a bot that keeps a session) are analyzed; only one-shot `claude -p` runs stay automated.
+- **Ideas in long sessions keep their place:** in a session read in several chunks, ideas from the second chunk on
+  were stored with turns and dates too late in the session. Sessions analyzed before keep the wrong places until
+  they are analyzed again.
 
 ## 0.4.1 — 2026-09-14
 

@@ -201,7 +201,7 @@ def analyze_session(con_factory, session_id, backend):
         return session_id, 0, "empty"
     call = BACKENDS[backend]
     system = system_prompt()
-    results, offset, earlier = [], 0, []
+    results, earlier = [], []
     t0 = time.time()
     for part in chunks(blocks):
         context = ""
@@ -217,10 +217,8 @@ def analyze_session(con_factory, session_id, backend):
             con.commit()
             return session_id, 0, "refused by the model (recorded, not retried)"
         for t in out.get("threads", []):
-            t["_offset"] = offset
             results.append(t)
             earlier.append(t["title"])
-        offset += len(part)
     con.execute("DELETE FROM threads WHERE session_id=?", (session_id,))
     merged = merge_same_title(results)
     con.execute("INSERT OR REPLACE INTO analyzed VALUES (?,?,?,?)", (session_id, key, backend, len(merged)))
@@ -238,12 +236,12 @@ def analyze_session(con_factory, session_id, backend):
 
 
 def merge_same_title(threads):
-    """Chunked sessions report a continued thread again under the same title."""
+    """Chunked sessions report a continued thread again under the same title.
+
+    Its moves need no shifting: [M1..Mn] in digest_moves count through the whole session, not through a chunk."""
     by_title = {}
     for t in threads:
         t = dict(t)
-        t["first_move"] += t.get("_offset", 0)
-        t["last_move"] += t.get("_offset", 0)
         key = t["title"].strip().lower()
         if key not in by_title:
             by_title[key] = t
