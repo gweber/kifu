@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Older ideas come back by themselves:** a starting session showed a project's three highest-scored ideas, so the
+  rest never appeared, and an idea called shipped or answered was gone even with loose ends open. It now adds one of
+  the others (`↩ from 2026-08-03: …`), a different one each time until all had their turn. `kifu ideas --forgotten`
+  and `forgotten` in the MCP tool `kifu_ideas` list everything unfinished, longest quiet first.
 - **Findings** (`kifu find add|list`, `kifu tend`): what someone found out about an idea after its sessions ended,
   dated and with evidence -- `state` (what is true now, with the file or command), `source` (outside information,
   with its URL), `link` (another idea it shares something with, by anchor). A finding without checkable evidence is

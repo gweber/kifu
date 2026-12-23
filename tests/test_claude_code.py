@@ -16,6 +16,67 @@ def test_session_start_shows_the_projects_open_ideas(store):
     assert ctx["hookEventName"] == "SessionStart" and "anchor " in ctx["additionalContext"]
 
 
+def _add_idea(con, title, status, last, loose, score=0.0, kind="feature"):
+    lid = con.execute("""INSERT INTO lines(title, project, status, first_ts, last_ts, n_sessions, score, loose_ends, areas,
+                         anchor) VALUES (?, 'tidepool', ?, ?, ?, 1, ?, ?, '["tidepool"]', ?)""",
+                      (title, status, last, last, score, json.dumps(loose), f"s:0:{title}")).lastrowid
+    sid = con.execute("SELECT id FROM sessions WHERE project='tidepool' LIMIT 1").fetchone()[0]
+    con.execute("""INSERT INTO threads(session_id, title, kind, status, first_turn, last_turn, first_ts, last_ts, quote,
+                   loose_ends, line_id) VALUES (?, ?, ?, ?, 0, 0, ?, ?, '', '[]', ?)""",
+                (sid, title, kind, status, last, last, lid))
+    con.commit()
+
+
+def _unfinished_leftovers(con):
+    _add_idea(con, "Low score", "proposed", "2025-03-01T10:00:00Z", ["write it"], score=0.01)
+    _add_idea(con, "Third by score", "proposed", "2025-02-01T10:00:00Z", ["try it"], score=1.0)
+    _add_idea(con, "Shipped with a gap", "shipped", "2025-01-01T10:00:00Z", ["PDF version"])
+    _add_idea(con, "Shipped whole", "shipped", "2024-01-01T10:00:00Z", [])
+    _add_idea(con, "Dropped", "dropped", "2024-01-02T10:00:00Z", ["never mind"])
+    _add_idea(con, "Private", "answered", "2024-01-03T10:00:00Z", ["call back"], kind="personal")
+
+
+def test_every_unfinished_idea_gets_its_turn_when_sessions_start(store):
+    _, con = store
+    _unfinished_leftovers(con)
+
+    def start():
+        out = hooks.session_start({"source": "startup", "cwd": "/home/ada/code/tidepool"})
+        lines = out["systemMessage"].splitlines()
+        assert lines[0] == "kifu: 3 open ideas in tidepool" and len(lines) == 5
+        assert lines[-1].split(": ")[1].split(" (")[0] in out["hookSpecificOutput"]["additionalContext"]
+        return lines[-1]
+    assert start() == "  ↩ from 2025-01-01: Shipped with a gap (shipped) — still open: PDF version"
+    assert start() == "  ↩ from 2025-03-01: Low score (proposed) — still open: write it"
+    assert "Shipped with a gap" in start(), "after everyone had a turn it starts over"
+    con.execute("INSERT INTO marks(anchor, state) VALUES ('s:0:Shipped with a gap', 'done')")
+    con.commit()
+    assert "Low score" in start() and "Low score" in start()
+
+
+def test_an_unwritable_or_broken_memory_of_what_was_shown_does_not_hide_ideas(store, monkeypatch):
+    cfg, con = store
+    _unfinished_leftovers(con)
+    with open(hooks._brought_back_path(), "w") as fh:
+        fh.write("[not json")
+    monkeypatch.setattr(hooks.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError()))
+    out = hooks.session_start({"source": "startup", "cwd": "/home/ada/code/tidepool"})
+    assert "Shipped with a gap" in out["systemMessage"]
+
+
+def test_forgotten_lists_everything_unfinished_oldest_first(store, capsys):
+    _, con = store
+    _unfinished_leftovers(con)
+    ideas = mcp.call("kifu_ideas", {"scope": "all", "forgotten": True, "limit": 20})["ideas"]
+    titles = [i["title"] for i in ideas]
+    assert titles[:3] == ["Shipped with a gap", "Third by score", "Low score"]
+    assert not {"Shipped whole", "Dropped", "Private"} & set(titles)
+    assert "Shipped with a gap" not in [i["title"] for i in mcp.call("kifu_ideas", {"scope": "all", "limit": 20})["ideas"]]
+    from kifu import cli
+    cli.main(["ideas", "--forgotten", "--limit", "1"])
+    assert "Shipped with a gap" in capsys.readouterr().out
+
+
 def test_session_start_stays_quiet_where_it_has_nothing_to_say(store):
     assert hooks.session_start({"source": "resume", "cwd": "/home/ada/code/tidepool"}) is None
     assert hooks.session_start({"source": "startup", "cwd": "/home/ada/code/dotfiles"}) is None

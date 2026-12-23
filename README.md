@@ -52,6 +52,8 @@ already gone.
     • Weekend low-tide push alerts (proposed, since 2026-08-03) — next: Daily job that checks the next 7 days
     • Offline mode for tidepool (started, since 2026-07-07) — next: Banner when cached predictions are older than a week
   ```
+  Below them comes one older idea, a different one each time, so the ones that never rank high are not forgotten:
+  `↩ from 2026-05-11: Tide chart export (shipped) — still open: PDF version`. `kifu ideas --forgotten` lists them all.
 - **An MCP server** with `kifu_ideas`, `kifu_idea`, `kifu_brief`, `kifu_decisions`, `kifu_why` and `kifu_mark`, so
   Claude can answer "what did I leave open here?", "why was this decided?" or "why does this code exist?" mid-session.
 - **`kifu resume <idea>`** starts a *new* session from a brief of the idea — what it was in your own words, the

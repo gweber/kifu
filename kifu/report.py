@@ -263,6 +263,20 @@ def quiet_days(line, now):
     return max(0, (b - a).days)
 
 
+def open_ideas(lines):
+    return [l for l in lines if l["score"] > 0 and not l["mark"]]
+
+
+def forgotten(lines):
+    """Everything unfinished, longest quiet first: the open ideas, and those called shipped or answered while a
+    loose end is still open. Not what was marked, dropped, settled by later commits, or private conversation."""
+    from .findings import _open_loose
+    left = [l for l in lines if not l["mark"] and set(l["kinds"]) != {"personal"}
+            and not (l["check"] and l["check"]["likely_done"])
+            and (l["score"] > 0 or (l["status"] != "dropped" and _open_loose(l)))]
+    return sorted(left, key=lambda l: l["last"])
+
+
 def compact(line, data):
     """An idea in a few hundred bytes: what an agent tool or a notification needs."""
     sessions = {s["id"]: s for s in data["sessions"]}

@@ -145,7 +145,8 @@ def cmd_threads(args, con):
 
 def cmd_ideas(args, con):
     data = report.collect(con, habits_data={})
-    items = [report.compact(l, data) for l in data["lines"] if l["score"] > 0 and not l["mark"]]
+    pick = report.forgotten if args.forgotten else report.open_ideas
+    items = [report.compact(l, data) for l in pick(data["lines"])]
     if args.q:
         words = args.q.lower().split()
         items = [i for i in items if all(w in json.dumps(i).lower() for w in words)]
@@ -363,6 +364,8 @@ def main(argv=None):
     s = sub.add_parser("ideas", help="open ideas, most aji first")
     s.add_argument("q", nargs="?", help="words that must all appear")
     s.add_argument("--limit", type=int, default=15)
+    s.add_argument("--forgotten", action="store_true",
+                   help="longest quiet first, with ideas called shipped or answered that still have loose ends")
     s = sub.add_parser("sessions", help="list sessions")
     s.add_argument("--project")
     s = sub.add_parser("show", help="one session's turns")

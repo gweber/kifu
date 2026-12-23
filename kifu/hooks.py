@@ -29,29 +29,67 @@ def _read_stdin():
 
 
 def open_ideas_for(con, cwd, top=TOP):
-    """Open, unmarked ideas whose project is the one cwd belongs to, most aji first."""
+    """Unfinished, unmarked ideas whose project is the one cwd belongs to: the `top` with most aji, then one of the
+    others, flagged `back`. The score alone would show the same few every time and never the rest."""
     project = project_name(cwd)
     if project in ("~", "?") or project.startswith("/"):
         return project, []
     area = area_of(project)
     rows = con.execute("""SELECT l.anchor, COALESCE(m.title, l.title) AS title, l.status, l.loose_ends, l.last_ts,
-                          l.score, c.settled
+                          l.score, c.settled,
+                          EXISTS (SELECT 1 FROM threads t WHERE t.line_id=l.id AND COALESCE(t.kind, '') != 'personal')
+                            AS work
                           FROM lines l LEFT JOIN checks c ON c.anchor=l.anchor LEFT JOIN marks m ON m.anchor=l.anchor
-                          WHERE l.score > 0 AND m.state IS NULL
+                          WHERE m.state IS NULL AND (l.score > 0 OR l.status != 'dropped')
                           AND EXISTS (SELECT 1 FROM json_each(l.areas) WHERE json_each.value=?)
                           ORDER BY l.score DESC""", (area,)).fetchall()
-    ideas = []
+    ideas, others = [], []
     for r in rows:
         loose = json.loads(r["loose_ends"] or "[]")
         settled = json.loads(r["settled"] or "[]")
         if loose and len(settled) == len(loose):
             continue            # looks done according to git
         still_open = [x for i, x in enumerate(loose, 1) if i not in settled]
-        ideas.append({"anchor": r["anchor"], "title": r["title"], "status": r["status"], "loose": still_open,
-                      "last": r["last_ts"][:10]})
-        if len(ideas) == top:
-            break
+        idea = {"anchor": r["anchor"], "title": r["title"], "status": r["status"], "loose": still_open,
+                "last": r["last_ts"][:10], "back": False}
+        if r["score"] > 0 and len(ideas) < top:
+            ideas.append(idea)
+        elif r["work"] and (r["score"] > 0 or still_open):
+            others.append(idea)
+    if others:
+        ideas.append({**_whose_turn(others), "back": True})
     return area, ideas
+
+
+def _whose_turn(ideas):
+    """The idea that was brought back longest ago, or never; among those, the oldest. So each one gets its turn."""
+    shown = _brought_back()
+    return min(ideas, key=lambda i: (shown.get(i["anchor"], ""), i["last"]))
+
+
+def _brought_back_path():
+    return os.path.join(config.get().data_dir, "brought_back.json")
+
+
+def _brought_back():
+    try:
+        with open(_brought_back_path()) as fh:
+            shown = json.load(fh)
+        return shown if isinstance(shown, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember_brought_back(anchor):
+    """A file, not the database: a starting session must not wait for a running analysis to release its lock."""
+    path = _brought_back_path()
+    tmp = f"{path}.{os.getpid()}"
+    try:
+        with open(tmp, "w") as fh:
+            json.dump({**_brought_back(), anchor: dt.datetime.now(dt.UTC).isoformat()}, fh)
+        os.replace(tmp, path)
+    except OSError:
+        pass                            # it comes back once more, which is better than no ideas at all
 
 
 def session_start(payload):
@@ -64,14 +102,22 @@ def session_start(payload):
     area, ideas = open_ideas_for(con, cwd)
     if not ideas:
         return None
-    user_lines = [f"kifu: {len(ideas)} open idea{'s' if len(ideas) > 1 else ''} in {area}"]
+    best = [i for i in ideas if not i["back"]]
+    back = next((i for i in ideas if i["back"]), None)
+    user_lines = [f"kifu: {len(best)} open idea{'s' if len(best) > 1 else ''} in {area}"] if best else [f"kifu: {area}"]
     context = [f"kifu found these open ideas from earlier sessions in {area} (the user may want to pick one up; "
                f"do not start on them unasked). Details: the kifu_idea / kifu_brief tools, or `kifu brief <anchor>`."]
-    for i in ideas:
+    for i in best:
         first = f" — next: {i['loose'][0]}" if i["loose"] else ""
         user_lines.append(f"  • {i['title']} ({i['status']}, since {i['last']}){first}")
         context.append(f"- {i['title']} [{i['status']}, anchor {i['anchor']}]"
                        + "".join(f"\n  - {x}" for x in i["loose"][:4]))
+    if back:
+        left = f" — still open: {back['loose'][0]}" if back["loose"] else ""
+        user_lines.append(f"  ↩ from {back['last']}: {back['title']} ({back['status']}){left}")
+        context.append(f"An older one, brought back so it is not forgotten:\n- {back['title']} [{back['status']}, "
+                       f"last {back['last']}, anchor {back['anchor']}]" + "".join(f"\n  - {x}" for x in back["loose"][:4]))
+        _remember_brought_back(back["anchor"])
     return {"systemMessage": "\n".join(user_lines),
             "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(context)}}
 

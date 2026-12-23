@@ -28,6 +28,8 @@ TOOLS = [
                     "and what git shows happened since. Defaults to the current project.",
      "inputSchema": _schema({"query": {"type": "string", "description": "words that must all appear"},
                              "scope": {"type": "string", "enum": ["project", "all"], "description": "default project"},
+                             "forgotten": {"type": "boolean", "description": "longest quiet first, including ideas called "
+                                           "shipped or answered whose loose ends are still open"},
                              "limit": {"type": "integer", "description": "1-20, default 8"}})},
     {"name": "kifu_idea",
      "description": "One idea's trail through sessions: quotes, all loose ends, git activity, resume commands.",
@@ -73,7 +75,7 @@ def call(name, args):
     data = report.collect(con, habits_data={})
     if name == "kifu_ideas":
         limit = max(1, min(int(args.get("limit") or 8), 20))
-        items = [l for l in data["lines"] if l["score"] > 0 and not l["mark"]]
+        items = (report.forgotten if args.get("forgotten") else report.open_ideas)(data["lines"])
         project = _project()
         scope = args.get("scope") or "project"
         if scope == "project" and project not in ("~", "?") and not project.startswith("/"):
