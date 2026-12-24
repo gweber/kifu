@@ -1,16 +1,20 @@
 """`kifu drain`: analyze sessions queued by the SessionEnd hook, shortly after they end.
 
-Waits until no session has ended for DEBOUNCE seconds, so a burst of short sessions becomes one run, then pulls
+Waits until no session has ended for DEBOUNCE seconds, so a burst of short sessions becomes one run, but never
+longer than MAX_WAIT: where sessions end all the time, the quiet moment would not come. Then it pulls
 this machine's sessions, scans, embeds, analyzes and links. Only new work costs model time; git checks stay
 with `kifu verify` / `kifu run`. A lock keeps drains from overlapping; entries queued during a run stay for the next.
 """
+import datetime as dt
 import fcntl
+import json
 import os
 import time
 
 from . import analyze, config, db, embed, extract, hooks, link, notes, sources
 
 DEBOUNCE = 120
+MAX_WAIT = 15 * 60
 
 
 def pending():
@@ -26,6 +30,16 @@ def _quiet_for():
         return time.time() - os.path.getmtime(hooks.queue_path())
     except FileNotFoundError:
         return float("inf")
+
+
+def _oldest_waits():
+    """Seconds since the oldest queued session ended."""
+    try:
+        with open(hooks.queue_path()) as fh:
+            at = json.loads(next(line for line in fh if line.strip()))["at"]
+        return time.time() - dt.datetime.fromisoformat(at).timestamp()
+    except (OSError, StopIteration, ValueError, KeyError, TypeError):
+        return 0.0
 
 
 def _consume(n):
@@ -49,7 +63,7 @@ def drain(debounce=DEBOUNCE, log=print):
         return 0
     runs = 0
     while (n := pending()):
-        wait = debounce - _quiet_for()
+        wait = min(debounce - _quiet_for(), MAX_WAIT - _oldest_waits())
         if wait > 0:
             time.sleep(min(wait, debounce))
             continue

@@ -165,7 +165,10 @@ def session_end(payload):
     """Queue the session for analysis, unless another machine collects this one's sessions."""
     if config.get().push_to:
         return None
-    enqueue({"session_id": payload.get("session_id"), "transcript": payload.get("transcript_path"),
+    transcript = payload.get("transcript_path")
+    if transcript and not os.path.exists(os.path.expanduser(transcript)):
+        return None                     # `claude -p --no-session-persistence`: nothing was kept to analyze
+    enqueue({"session_id": payload.get("session_id"), "transcript": transcript,
              "reason": payload.get("reason"), "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")})
     return None
 

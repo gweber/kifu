@@ -1,9 +1,12 @@
 """Claude Code integration: hooks, MCP server, briefs, installer, drain — against the demo store."""
+import datetime as dt
 import io
 import json
 import os
 import subprocess
 import sys
+
+import pytest
 
 from kifu import brief, claude_code, db, drain, hooks, mcp
 
@@ -101,12 +104,45 @@ def test_a_broken_hook_never_breaks_the_session(store, monkeypatch, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_session_end_queues_and_starts_a_drain_without_a_service(store, monkeypatch):
+def test_session_end_queues_and_starts_a_drain_without_a_service(store, monkeypatch, tmp_path):
     started = []
+    transcript = tmp_path / "x.jsonl"
+    transcript.write_text("{}")
     monkeypatch.setattr(hooks.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
     monkeypatch.setattr(hooks.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
-    hooks.session_end({"session_id": "s1", "transcript_path": "/x.jsonl", "reason": "prompt_input_exit"})
+    hooks.session_end({"session_id": "s1", "transcript_path": str(transcript), "reason": "prompt_input_exit"})
     assert drain.pending() == 1 and started and started[0][-1] == "drain"
+    hooks.session_end({"session_id": "s2", "transcript_path": str(tmp_path / "never-kept.jsonl"), "reason": "other"})
+    assert drain.pending() == 1 and len(started) == 1, "a session without a transcript leaves nothing to analyze"
+
+
+def test_a_drain_starts_although_sessions_never_stop_ending(store, monkeypatch):
+    """A script that ends a session every minute: the two quiet minutes never come."""
+    clock = {"now": 1_800_000_000.0}
+    ran = []
+
+    def end_a_session():
+        at = dt.datetime.fromtimestamp(clock["now"], dt.UTC).isoformat(timespec="seconds")
+        with open(hooks.queue_path(), "a") as fh:
+            fh.write(json.dumps({"session_id": "s", "at": at}) + "\n")
+
+    def sleep(seconds):
+        assert seconds > 0
+        clock["now"] += min(seconds, 60)
+        if not ran:
+            end_a_session()
+
+    def pull(**kw):
+        ran.append(clock["now"])
+        raise KeyboardInterrupt          # reaching the work is all this test asks for
+    end_a_session()
+    monkeypatch.setattr(drain.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(drain.time, "sleep", sleep)
+    monkeypatch.setattr(drain, "_quiet_for", lambda: 0.0)
+    monkeypatch.setattr(drain.sources, "pull", pull)
+    with pytest.raises(KeyboardInterrupt):
+        drain.drain(log=lambda m: None)
+    assert ran[0] - 1_800_000_000.0 == drain.MAX_WAIT
 
 
 def test_mcp_handshake_and_tools(store, monkeypatch):

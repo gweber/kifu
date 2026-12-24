@@ -7,6 +7,9 @@
   and what it kept back while offline goes along with the next. Same rsync, ssh and archive as `pull`: no port, no
   upload API, no password. On the collector, one line in `authorized_keys` (`kifu receive <host> --allow "<key>"`
   prints it) lets that key deliver into that host's archive and do nothing else.
+- **The analysis after a session starts even when sessions never stop ending.** It waited for two quiet minutes; with
+  scripts calling `claude -p` around the clock those never came, and nothing was analyzed. It now waits 15 minutes at
+  most, and sessions that kept no transcript are not queued.
 - The queue of ended sessions is locked while it is shortened: a session ending at that moment was lost.
 - **Older ideas come back by themselves:** a starting session showed a project's three highest-scored ideas, so the
   rest never appeared, and an idea called shipped or answered was gone even with loose ends open. It now adds one of
